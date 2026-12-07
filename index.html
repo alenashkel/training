@@ -130,8 +130,12 @@ const fmt=s=>{const d=parse(s);return `${d.getDate()} ${MN[d.getMonth()]}`};
 const TODAY=iso(new Date());
 function mondayOf(d){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x}
 function weekNo(s){return Math.round((mondayOf(parse(s))-mondayOf(parse(db.start)))/864e5/7)+1}
-function runKm(w,type){w=Math.max(1,w);const long=w<=LONG.length?LONG[w-1]:10;if(type==="long")return long;const easy=w<=4?3:w<=8?3.5:w<=12?4:4.5;return Math.min(easy,long)}
-function phase(w){return w<1?"Starts soon":w<=13?"Phase 1: building to 10 km":"Phase 2: holding 10–12 km"}
+// Illness: return week 8-13 Dec 2026 (half sets, ~80% loads). Runs shifted back 2 weeks from week 4 (week 3 missed, week 4 repeats the last long run).
+const RET={from:"2026-12-08",to:"2026-12-13"};
+const inRet=d=>d>=RET.from&&d<=RET.to;
+const runW=w=>w>=4?w-2:w;
+function runKm(w,type){w=Math.max(1,runW(w));const long=w<=LONG.length?LONG[w-1]:10;if(type==="long")return long;const easy=w<=4?3:w<=8?3.5:w<=12?4:4.5;return Math.min(easy,long)}
+function phase(w){w=runW(w);return w<1?"Starts soon":w<=13?"Phase 1: building to 10 km":"Phase 2: holding 10–12 km"}
 function weekDates(ref){const m=mondayOf(parse(ref));return [...Array(7)].map((_,i)=>{const d=new Date(m);d.setDate(m.getDate()+i);return iso(d)})}
 
 const MEALS=[
@@ -185,13 +189,16 @@ const $app=document.getElementById("app"),$hdr=document.getElementById("hdr");
 function getSets(date,id){return (db.logs[date]&&db.logs[date][id])||[]}
 const has=s=>s&&(s.w!==undefined&&s.w!==""||s.r!==undefined&&s.r!=="");
 function lastLog(id,date){
- const ds=Object.keys(db.logs).filter(x=>x<date&&db.logs[x][id]&&db.logs[x][id].some(has)).sort();
+ const ds=Object.keys(db.logs).filter(x=>x<date&&!inRet(x)&&db.logs[x][id]&&db.logs[x][id].some(has)).sort();
  return ds.length?{date:ds[ds.length-1],sets:db.logs[ds[ds.length-1]][id].filter(has)}:null}
 function summary(sets,t){return sets.map(s=>t==="time"?`${s.r||"?"} s`:t==="carry"?`${s.w||"?"} kg`:t==="bw"?`${s.r||"?"}`:`${s.w||"?"}×${s.r||"?"}`).join(", ")}
 function suggest(id,n,lo,hi,date){
  const e=EX[id],t=e.t||"reps",p=lastLog(id,date);
+ if(!p&&inRet(date))return{txt:"Return week after being ill: 2 light sets, stop well before failure."};
  if(!p){return{txt:t==="reps"?`First session: pick a weight you can lift for ${lo} reps with about 2 left in the tank.`:t==="bw"?`First session: do as many clean reps as you can, up to ${hi}.`:t==="time"?`First session: hold as long as you can with good form, up to ${hi} s.`:"First session: pick a weight you can carry 20 m without leaning."}}
  const S=p.sets,sm=summary(S,t),full=S.length>=n&&S.every(s=>s.d);
+ if(inRet(date)){if(t==="reps"||t==="carry"){const w=Math.max(...S.map(s=>+s.w||0)),w8=Math.round(w*0.8*2)/2;return{txt:`Return week after being ill: 2 sets only, about 80% of your usual weight (${w8} kg${e.db||t==="carry"?" each":""}), and stop 2 to 3 reps before failure. Last normal session: ${sm}.`,w:w8}}
+  return{txt:`Return week after being ill: 2 easy sets, stop well before failure. Last normal session: ${sm}.`}}
  if(t==="reps"){const w=Math.max(...S.map(s=>+s.w||0));
   if(full&&S.every(s=>+s.r>=hi)){const nw=+(w+e.inc).toFixed(2);return{txt:`Last time ${sm}. You hit ${hi} on every set, so go up to ${nw} kg${e.db?" each":""}.`,w:nw,up:1}}
   return{txt:`Last time ${sm}. Stay at ${w} kg${e.db?" each":""} and add reps until you hit ${hi} on every set.`,w}}
@@ -203,7 +210,7 @@ function suggest(id,n,lo,hi,date){
 
 function dayDone(date){
  const p=DAYS[parse(date).getDay()];if(p.rest)return false;
- const ex=p.ex.every(([id,n])=>{const S=getSets(date,id);for(let k=0;k<n;k++)if(!(S[k]&&S[k].d))return false;return true});
+ const ex=p.ex.every(([id,n])=>{if(inRet(date))n=Math.min(n,2);const S=getSets(date,id);for(let k=0;k<n;k++)if(!(S[k]&&S[k].d))return false;return true});
  const run=!p.run||(db.runs[date]&&db.runs[date].d);return ex&&run}
 
 function header(){
@@ -220,6 +227,7 @@ function setRow(id,t,k,s,sg,db_){
  return `<div class="set two">${lab}<input inputmode="numeric" data-id="${id}" data-k="${k}" data-f="r" placeholder="${t==="time"?"seconds":"reps"}" value="${v("r")}">${tick}</div>`}
 
 function exCard([id,n,lo,hi]){
+ if(inRet(sel))n=Math.min(n,2);
  const e=EX[id],t=e.t||"reps",S=getSets(sel,id),sg=suggest(id,n,lo,hi,sel);
  const tg=t==="time"?`${n} × ${lo}–${hi} s`:t==="carry"?`${n} × 20 m`:`${n} × ${lo}–${hi}`;
  let rows="";for(let k=0;k<n;k++)rows+=setRow(id,t,k,S[k],sg,e.db);
@@ -227,13 +235,14 @@ function exCard([id,n,lo,hi]){
 
 function runCard(date,type){
  const km=runKm(weekNo(date),type),r=db.runs[date]||{};
- return `<div class="card"><div class="row"><h3>${type==="long"?"Long run":"Easy run"}</h3><span class="pill mut">${km} km</span></div><div class="tgt">${type==="long"?"Easy pace the whole way.":"After your lift or later in the day."} Easy means you can talk in full sentences (zone 2 on your Garmin).</div><div class="set two"><label>Done</label><input inputmode="decimal" data-run="${date}" placeholder="${km} km" value="${r.km!==undefined?r.km:""}"><button class="tick ${r.d?"on":""}" data-runtick="${date}" aria-label="Run done">✓</button></div></div>`}
+ return `<div class="card"><div class="row"><h3>${type==="long"?"Long run":"Easy run"}</h3><span class="pill mut">${km} km</span></div><div class="tgt">${inRet(date)?(type==="long"?"Only if you feel well. Same distance as your last long run, very easy.":"Optional this week: only if you feel well, very easy, stop early if you feel worse."):type==="long"?"Easy pace the whole way.":"After your lift or later in the day."} Easy means you can talk in full sentences (zone 2 on your Garmin).</div><div class="set two"><label>Done</label><input inputmode="decimal" data-run="${date}" placeholder="${km} km" value="${r.km!==undefined?r.km:""}"><button class="tick ${r.d?"on":""}" data-runtick="${date}" aria-label="Run done">✓</button></div></div>`}
 
 function vToday(){
  const p=DAYS[parse(sel).getDay()];
  let h=`<div class="chips">${weekDates(TODAY).map(d=>`<button class="chip ${d===sel?"on":""} ${d===TODAY?"today":""}" data-sel="${d}">${DN[parse(d).getDay()]} ${parse(d).getDate()}</button>`).join("")}</div>`;
  h+=ciCard();
  h+=`<div class="row" style="margin:2px 2px 10px"><h2>${p.name}</h2>${dayDone(sel)?'<span class="pill">Done</span>':""}</div>`;
+ if(inRet(sel))h+=`<div class="card ci"><h3>Return week</h3><div class="sec"><span>You're coming back from being ill, so every exercise is 2 sets at about 80% of your usual weight, stopping 2 to 3 reps before failure. Train only if your symptoms are above the neck (runny nose, mild sore throat) and you feel up to it. With fever, chest symptoms or body aches, rest. If you skip a day, don't make it up, just do the next one.</span></div></div>`;
  if(p.rest)return h+`<div class="card">Rest day. Your walks are fine, they count as recovery.</div>`;
  if(p.run)h+=runCard(sel,p.run);
  return h+p.ex.map(exCard).join("")}
