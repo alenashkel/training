@@ -130,10 +130,10 @@ const fmt=s=>{const d=parse(s);return `${d.getDate()} ${MN[d.getMonth()]}`};
 const TODAY=iso(new Date());
 function mondayOf(d){const x=new Date(d.getFullYear(),d.getMonth(),d.getDate());x.setDate(x.getDate()-((x.getDay()+6)%7));return x}
 function weekNo(s){return Math.round((mondayOf(parse(s))-mondayOf(parse(db.start)))/864e5/7)+1}
-// Illness: return week 8-13 Dec 2026 (half sets, ~80% loads). Runs shifted back 2 weeks from week 4 (week 3 missed, week 4 repeats the last long run).
+// Illness: return week 8-13 Dec 2026 (half sets, ~80% loads). Runs: weeks 4 and 5 repeat run week 2 (3.6 km long run) after the illness, then the plan continues 3 weeks behind.
 const RET={from:"2026-12-08",to:"2026-12-13"};
 const inRet=d=>d>=RET.from&&d<=RET.to;
-const runW=w=>w>=4?w-2:w;
+const runW=w=>w<=3?w:w<=5?2:w-3;
 function runKm(w,type){w=Math.max(1,runW(w));const long=w<=LONG.length?LONG[w-1]:10;if(type==="long")return long;const easy=w<=4?3:w<=8?3.5:w<=12?4:4.5;return Math.min(easy,long)}
 function phase(w){w=runW(w);return w<1?"Starts soon":w<=13?"Phase 1: building to 10 km":"Phase 2: holding 10–12 km"}
 function weekDates(ref){const m=mondayOf(parse(ref));return [...Array(7)].map((_,i)=>{const d=new Date(m);d.setDate(m.getDate()+i);return iso(d)})}
